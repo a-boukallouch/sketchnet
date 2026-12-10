@@ -1,0 +1,7 @@
+{
+ "note": "Même graine (0), même découpage, même nombre d'époques. Modèle final choisi sur la VALIDATION.",
+ "full_2000_par_classe": {"sans_transfert": {"val": 0.906, "test": 0.907, "top3": 0.974},
+                           "avec_transfert": {"val": 0.878, "test": 0.891, "top3": 0.968}},
+ "mini_100_par_classe":  {"sans_transfert": {"val": 0.806, "test": 0.839, "top3": 0.944},
+                           "avec_transfert": {"val": 0.872, "test": 0.883, "top3": 0.978}}
+}
