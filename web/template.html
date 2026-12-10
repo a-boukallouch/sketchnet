@@ -1,0 +1,891 @@
+<title>SketchNet</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,700;12..96,800&family=Instrument+Sans:wght@400;500;600&family=JetBrains+Mono:wght@400;600&family=Caveat:wght@600;700&display=swap">
+<style>
+/* Ardoise : le tableau de dessin occupe la scène, le réseau répond à côté.
+   Un seul monde visuel, sombre par choix : craie sur ardoise, cuivre pour la réponse. */
+:root{
+  --slate:#10151c; --board:#0a0e13; --panel:#151b24; --panel-2:#1b222d; --line:#262f3b;
+  --chalk:#ece7dc; --muted:#8f897f; --dim:#5d5850;
+  --copper:#e3995a; --copper-deep:#b8682e; --patina:#62c7b5; --rose:#e2766a;
+  --font-display:"Bricolage Grotesque","Helvetica Neue",Arial,sans-serif;
+  --font-body:"Instrument Sans","Helvetica Neue",Arial,sans-serif;
+  --font-mono:"JetBrains Mono",ui-monospace,Menlo,Consolas,monospace;
+  --font-hand:"Caveat","Comic Sans MS",cursive;
+  color-scheme:dark;
+}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+html{scroll-behavior:smooth}
+body{background:var(--slate);color:var(--chalk);font-family:var(--font-body);font-size:15.5px;line-height:1.55;margin:0;
+  -webkit-font-smoothing:antialiased}
+.wrap{max-width:1240px;margin:0 auto;padding-inline:20px}
+h1,h2,h3{font-family:var(--font-display);text-wrap:balance;margin:0}
+h2{font-size:clamp(1.6rem,3.4vw,2.3rem);font-weight:700;letter-spacing:-.02em;line-height:1.05}
+h3{font-size:1.02rem;font-weight:700;letter-spacing:-.01em}
+p{margin:0 0 .8rem;max-width:64ch}
+a{color:var(--copper)}
+.mono{font-family:var(--font-mono);font-size:.82em}
+.eyebrow{font-family:var(--font-mono);font-size:.68rem;letter-spacing:.18em;text-transform:uppercase;color:var(--muted)}
+.muted{color:var(--muted)}
+button{font:inherit;color:inherit}
+:focus-visible{outline:2px solid var(--copper);outline-offset:2px}
+
+/* ---------- barre ---------- */
+.top{position:sticky;top:env(safe-area-inset-top,0px);z-index:20;background:rgba(16,21,28,.92);backdrop-filter:blur(8px);
+  border-bottom:1px solid var(--line)}
+.top .wrap{display:flex;align-items:center;gap:1.2rem;padding-block:.7rem;flex-wrap:wrap}
+.brand{font-family:var(--font-display);font-weight:800;font-size:1.25rem;letter-spacing:-.02em}
+.brand span{color:var(--copper)}
+.nav{display:flex;gap:.25rem;flex-wrap:wrap;margin-left:auto}
+.nav a{color:var(--muted);text-decoration:none;font-size:.85rem;padding:.3rem .65rem;border-radius:999px}
+.nav a:hover{color:var(--chalk);background:var(--panel)}
+.check{font-family:var(--font-mono);font-size:.66rem;padding:.25rem .55rem;border-radius:999px;border:1px solid var(--line);color:var(--muted)}
+.check.ok{border-color:rgba(98,199,181,.45);color:var(--patina)}
+.check.bad{border-color:var(--rose);color:var(--rose)}
+
+/* ---------- héros : dessiner ---------- */
+.hero{padding-block:1.6rem 2.4rem}
+.lede{display:flex;align-items:end;justify-content:space-between;gap:1rem;flex-wrap:wrap;margin-bottom:1.1rem}
+.lede h1{font-size:clamp(2.1rem,5.4vw,3.6rem);font-weight:800;letter-spacing:-.035em;line-height:.98}
+.lede h1 em{font-style:normal;color:var(--copper)}
+.lede p{color:var(--muted);max-width:44ch;margin:0}
+.stage{display:grid;grid-template-columns:minmax(0,1.08fr) minmax(0,.92fr);gap:1.2rem;align-items:start}
+.boardbox{position:relative}
+.board{position:relative;aspect-ratio:1;max-width:100%;background:var(--board);border:1px solid var(--line);border-radius:6px;overflow:hidden;
+  background-image:linear-gradient(rgba(255,255,255,.028) 1px,transparent 1px),linear-gradient(90deg,rgba(255,255,255,.028) 1px,transparent 1px);
+  background-size:32px 32px;touch-action:none;cursor:crosshair}
+.board canvas{position:absolute;inset:0;width:100%;height:100%;display:block}
+.hint{position:absolute;inset:0;display:grid;place-items:center;pointer-events:none;text-align:center;color:var(--dim);
+  font-family:var(--font-hand);font-size:clamp(1.6rem,3.5vw,2.3rem);transition:opacity .25s}
+.hint.off{opacity:0}
+.tools{display:flex;gap:.5rem;flex-wrap:wrap;margin-top:.65rem;align-items:center}
+.btn{border:1px solid var(--line);background:var(--panel);padding:.48rem .85rem;border-radius:6px;cursor:pointer;font-size:.86rem}
+.btn:hover{border-color:var(--muted)}
+.btn.primary{background:var(--copper);border-color:var(--copper);color:#1b120a;font-weight:600}
+.btn.primary:hover{filter:brightness(1.06)}
+.seg{display:inline-flex;border:1px solid var(--line);border-radius:6px;overflow:hidden}
+.seg button{border:0;background:var(--panel);padding:.48rem .8rem;cursor:pointer;font-size:.86rem;color:var(--muted)}
+.seg button[aria-pressed="true"]{background:var(--panel-2);color:var(--chalk);box-shadow:inset 0 -2px 0 var(--copper)}
+.kbd{font-family:var(--font-mono);font-size:.68rem;color:var(--dim);margin-left:auto}
+
+.challenge{position:absolute;top:12px;left:12px;right:12px;display:flex;align-items:center;justify-content:space-between;gap:.6rem;pointer-events:none}
+.challenge .word{font-family:var(--font-hand);font-size:clamp(1.6rem,3.6vw,2.4rem);color:var(--copper);line-height:1;
+  background:rgba(10,14,19,.75);padding:.15rem .6rem;border-radius:6px}
+.challenge .word small{font-family:var(--font-body);font-size:.75rem;color:var(--muted);display:block;letter-spacing:.04em}
+.ring{width:54px;height:54px}
+.ring circle{fill:none;stroke-width:5}
+.score{font-family:var(--font-mono);font-size:.78rem;background:rgba(10,14,19,.75);padding:.3rem .55rem;border-radius:6px;color:var(--patina)}
+.burst{position:absolute;inset:0;display:grid;place-items:center;pointer-events:none;font-family:var(--font-hand);font-size:3rem;
+  color:var(--patina);opacity:0;transition:opacity .2s}
+.burst.on{opacity:1}
+
+.panel{min-width:0;background:var(--panel);border:1px solid var(--line);border-radius:6px;padding:1rem 1.05rem}
+.guess{display:flex;gap:1rem;align-items:center}
+.guess .see{flex:0 0 auto;text-align:center}
+.guess canvas{width:96px;height:96px;image-rendering:pixelated;border:1px solid var(--line);border-radius:4px;background:#000;display:block}
+.guess .cap{font-family:var(--font-mono);font-size:.6rem;color:var(--dim);margin-top:.3rem;letter-spacing:.06em}
+.say{font-family:var(--font-display);font-size:clamp(1.3rem,2.6vw,1.75rem);font-weight:700;letter-spacing:-.02em;line-height:1.1}
+.say b{color:var(--copper)}
+.say small{display:block;font-family:var(--font-body);font-weight:400;font-size:.82rem;color:var(--muted);margin-top:.3rem;letter-spacing:0}
+
+.bars{list-style:none;margin:1rem 0 0;padding:0;display:grid;gap:5px}
+.bars li{display:grid;grid-template-columns:5.6rem 1fr 3.2rem;gap:.55rem;align-items:center;font-size:.86rem;
+  transition:transform .35s cubic-bezier(.2,.7,.2,1)}
+.bars .lab{color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.bars .track{display:block;height:9px;background:var(--panel-2);border-radius:999px;overflow:hidden}
+.bars .fill{display:block;height:100%;width:0;background:var(--dim);border-radius:999px;transition:width .3s ease}
+.bars .pct{font-family:var(--font-mono);font-size:.72rem;color:var(--dim);text-align:right;font-variant-numeric:tabular-nums}
+.bars li.top .lab{color:var(--chalk);font-weight:600}
+.bars li.top .fill{background:linear-gradient(90deg,var(--copper-deep),var(--copper))}
+.bars li.top .pct{color:var(--copper)}
+.bars li.target .lab::after{content:" ◂ défi";color:var(--patina);font-size:.72rem}
+
+.params{margin-top:1rem;display:grid;gap:.75rem}
+.param{display:grid;grid-template-columns:1fr auto;gap:.15rem .6rem;align-items:center}
+.param label{font-size:.84rem}
+.param output{font-family:var(--font-mono);font-size:.74rem;color:var(--patina);font-variant-numeric:tabular-nums}
+.param input[type=range]{grid-column:1/-1;width:100%;accent-color:var(--copper)}
+.param .why{grid-column:1/-1;font-size:.76rem;color:var(--dim);line-height:1.4}
+.toggle{display:flex;gap:.55rem;align-items:flex-start;font-size:.84rem;cursor:pointer}
+.toggle input{accent-color:var(--copper);margin-top:.22rem}
+.toggle span small{display:block;color:var(--dim);font-size:.76rem;line-height:1.4}
+
+/* ---------- sections ---------- */
+section.block,.hero{scroll-margin-top:64px}
+section.block{padding-block:clamp(2.4rem,6vw,4rem);border-top:1px solid var(--line)}
+.head{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:1.5rem;align-items:end;margin-bottom:1.4rem}
+.head p{color:var(--muted);margin:0}
+
+.photo-grid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr) minmax(0,.85fr);gap:1rem;align-items:start}
+.pane{background:var(--board);border:1px solid var(--line);border-radius:6px;overflow:hidden;position:relative}
+.pane canvas{display:block;width:100%;height:auto}
+.pane .tag{position:absolute;top:8px;left:8px;font-family:var(--font-mono);font-size:.62rem;letter-spacing:.08em;
+  background:rgba(10,14,19,.78);padding:.2rem .45rem;border-radius:3px;color:var(--muted)}
+.thumbs{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:1rem}
+.thumbs button{padding:0;border:1px solid var(--line);border-radius:5px;overflow:hidden;width:76px;height:58px;cursor:pointer;background:var(--board)}
+.thumbs button[aria-pressed="true"]{outline:2px solid var(--copper);outline-offset:1px}
+.thumbs img{width:100%;height:100%;object-fit:cover;display:block}
+.upload{display:inline-flex;align-items:center;justify-content:center;width:76px;height:58px;border:1px dashed var(--line);border-radius:5px;
+  font-size:.7rem;color:var(--muted);cursor:pointer;text-align:center;line-height:1.2}
+.upload input{position:absolute;width:1px;height:1px;opacity:0}
+.note{border-left:2px solid var(--patina);padding:.15rem 0 .15rem .8rem;color:var(--muted);font-size:.86rem;margin:1rem 0}
+
+.net{display:grid;grid-template-columns:minmax(0,.9fr) minmax(0,1.1fr);gap:1.4rem;align-items:start}
+.arch{display:flex;align-items:stretch;gap:6px;overflow-x:auto;padding-bottom:.4rem}
+.arch .layer{flex:1 0 auto;min-width:74px;background:var(--panel);border:1px solid var(--line);border-radius:5px;padding:.5rem .55rem;text-align:center}
+.arch .layer b{display:block;font-family:var(--font-display);font-size:.82rem}
+.arch .layer span{font-family:var(--font-mono);font-size:.62rem;color:var(--muted);display:block;margin-top:.2rem}
+.arch .layer.hot{border-color:var(--copper)}
+.arch .arrow{align-self:center;color:var(--dim)}
+.maps{display:grid;grid-template-columns:repeat(8,minmax(0,1fr));gap:4px}
+.maps canvas{width:100%;aspect-ratio:1;image-rendering:pixelated;background:#000;border-radius:2px;display:block}
+.maps.small{grid-template-columns:repeat(16,minmax(0,1fr));gap:3px}
+.filters{display:grid;grid-template-columns:repeat(8,minmax(0,1fr));gap:6px;max-width:420px}
+.filters canvas{width:100%;aspect-ratio:1;image-rendering:pixelated;border-radius:3px;display:block}
+
+.tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:1px;background:var(--line);border:1px solid var(--line);border-radius:6px;overflow:hidden;margin-bottom:1.4rem}
+.tile{background:var(--panel);padding:.85rem .95rem}
+.tile b{display:block;font-family:var(--font-display);font-size:1.75rem;font-weight:700;letter-spacing:-.02em;font-variant-numeric:tabular-nums;line-height:1.1}
+.tile span{font-size:.78rem;color:var(--muted)}
+.tile b.up{color:var(--patina)}
+.train-grid{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,.9fr);gap:1.2rem;align-items:start}
+.chart canvas{width:100%;height:auto;display:block}
+.legend{display:flex;gap:1rem;flex-wrap:wrap;font-size:.78rem;color:var(--muted);margin-top:.5rem}
+.legend i{display:inline-block;width:14px;height:3px;border-radius:2px;margin-right:.35rem;vertical-align:middle}
+.cm{overflow-x:auto}
+.cm table{border-collapse:collapse;font-size:.7rem;font-family:var(--font-mono)}
+.cm th{color:var(--muted);font-weight:400;padding:2px 4px;white-space:nowrap}
+.cm th.col{writing-mode:vertical-rl;transform:rotate(180deg);height:64px;text-align:left}
+.cm td{width:30px;height:28px;text-align:center;border:1px solid var(--board);font-variant-numeric:tabular-nums;cursor:default}
+.cm-info{font-size:.8rem;color:var(--muted);min-height:1.3em;margin-top:.5rem}
+.samples{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:.9rem}
+.samples .row h4{margin:0 0 .3rem;font-family:var(--font-body);font-weight:600;font-size:.8rem;color:var(--muted)}
+.samples .row div{display:grid;grid-template-columns:repeat(4,1fr);gap:3px}
+.samples canvas,.errors canvas{width:100%;aspect-ratio:1;image-rendering:pixelated;background:#000;border-radius:2px;display:block}
+.errors{display:grid;grid-template-columns:repeat(auto-fill,minmax(96px,1fr));gap:.8rem}
+.errors figure{margin:0}
+.errors figcaption{font-size:.7rem;color:var(--muted);margin-top:.25rem;line-height:1.3}
+.errors figcaption b{color:var(--rose);font-weight:600}
+
+pre.cmd{background:var(--board);border:1px solid var(--line);border-radius:6px;padding:.9rem 1rem;overflow-x:auto;
+  font-family:var(--font-mono);font-size:.8rem;line-height:1.65;color:var(--chalk);margin:.6rem 0 1rem}
+pre.cmd .c{color:var(--dim)}
+.steps3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:1rem}
+footer{border-top:1px solid var(--line);padding-block:1.6rem 2.6rem;color:var(--dim);font-size:.82rem}
+
+@media (max-width:920px){
+  .stage,.photo-grid,.net,.train-grid,.head,.steps3{grid-template-columns:minmax(0,1fr)}
+  .maps.small{grid-template-columns:repeat(8,minmax(0,1fr))}
+  .kbd{display:none}
+}
+@media (prefers-reduced-motion:reduce){*{transition-duration:.01ms!important;animation-duration:.01ms!important}html{scroll-behavior:auto}}
+</style>
+
+<header class="top">
+  <div class="wrap">
+    <span class="brand">Sketch<span>Net</span></span>
+    <span class="check" id="check">vérification du réseau…</span>
+    <nav class="nav">
+      <a href="#dessiner">Dessiner</a><a href="#photo">Photo</a><a href="#reseau">Dans le réseau</a>
+      <a href="#entrainement">Entraînement</a><a href="#reproduire">Reproduire</a>
+    </nav>
+  </div>
+</header>
+
+<main>
+<section class="hero wrap" id="dessiner">
+  <div class="lede">
+    <h1>Dessine.<br>Le réseau <em>devine.</em></h1>
+    <p>Un réseau de neurones convolutif, entraîné sur les croquis de Quick, Draw!, tourne ici dans ton
+      navigateur. Il reconnaît 12 objets. Rien n'est envoyé nulle part.</p>
+  </div>
+
+  <div class="stage">
+    <div class="boardbox">
+      <div class="board" id="board">
+        <canvas id="draw"></canvas>
+        <div class="hint" id="hint">dessine un chat, un vélo, une maison…</div>
+        <div class="challenge" id="challenge" hidden>
+          <div class="word" id="cword"><small>dessine</small>un vélo</div>
+          <svg class="ring" viewBox="0 0 54 54" aria-hidden="true">
+            <circle cx="27" cy="27" r="22" stroke="#262f3b"></circle>
+            <circle id="cring" cx="27" cy="27" r="22" stroke="#e3995a" stroke-dasharray="138.2" stroke-dashoffset="0"
+              transform="rotate(-90 27 27)" stroke-linecap="round"></circle>
+            <text id="ctime" x="27" y="32" text-anchor="middle" fill="#ece7dc" font-family="JetBrains Mono, monospace" font-size="13">20</text>
+          </svg>
+        </div>
+        <div class="burst" id="burst">trouvé !</div>
+      </div>
+      <div class="tools">
+        <div class="seg" role="group" aria-label="Mode">
+          <button id="m-free" aria-pressed="true">Libre</button>
+          <button id="m-chal" aria-pressed="false">Défi 20 s</button>
+        </div>
+        <button class="btn" id="undo">Annuler</button>
+        <button class="btn primary" id="clear">Effacer</button>
+        <span class="score" id="score" hidden>0 / 0</span>
+        <span class="kbd">Ctrl+Z annuler · Échap effacer</span>
+      </div>
+    </div>
+
+    <div class="panel">
+      <div class="guess">
+        <div class="see">
+          <canvas id="seen" width="28" height="28"></canvas>
+          <div class="cap">CE QU'IL VOIT · 28×28</div>
+        </div>
+        <div class="say" id="say">J'attends ton dessin.<small>Les probabilités se mettent à jour à chaque trait.</small></div>
+      </div>
+      <ul class="bars" id="bars"></ul>
+
+      <div class="params">
+        <div class="param">
+          <label for="p-temp">Température</label><output id="o-temp">1.0</output>
+          <input type="range" id="p-temp" min="0.3" max="3" step="0.1" value="1">
+          <span class="why">Divise les scores avant le softmax. Bas : le réseau tranche. Haut : il hésite. Les
+            classements ne changent pas, seule la confiance affichée change.</span>
+        </div>
+        <div class="param">
+          <label for="p-width">Épaisseur du trait envoyé au réseau</label><output id="o-width">1.2 px</output>
+          <input type="range" id="p-width" min="0.4" max="3.5" step="0.1" value="1.2">
+          <span class="why">Entraîné sur des traits fins. Pousse au maximum : le dessin ne ressemble plus aux
+            exemples d'entraînement et les prédictions se dégradent.</span>
+        </div>
+        <label class="toggle"><input type="checkbox" id="p-norm" checked>
+          <span>Recadrer et centrer le dessin<small>Décoche, puis dessine dans un coin : le réseau ne voit plus
+            ce qu'il a appris. C'est l'étape de normalisation.</small></span></label>
+        <label class="toggle"><input type="checkbox" id="p-dil" checked>
+          <span>Épaissir d'un pixel (dilatation)<small>Même opération qu'à l'entraînement.</small></span></label>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="block wrap" id="photo">
+  <div class="head">
+    <div><span class="eyebrow">Photo → traits → prédiction</span><h2>Et sur une vraie photo ?</h2></div>
+    <p>PolyBrush extrait les contours de la photo et les transforme en courbes. On garde les plus longues,
+      et on les donne au réseau comme s'il s'agissait d'un croquis.</p>
+  </div>
+  <div class="thumbs" id="thumbs"></div>
+  <div class="photo-grid">
+    <div class="pane" id="ph-pane"><canvas id="ph-src" style="cursor:crosshair;touch-action:none"></canvas><span class="tag">PHOTO · glisse pour cadrer</span></div>
+    <div class="pane"><canvas id="ph-curves"></canvas><span class="tag">COURBES GARDÉES · <span id="ph-count">0</span></span></div>
+    <div class="panel">
+      <div class="guess">
+        <div class="see"><canvas id="ph-seen" width="28" height="28"></canvas><div class="cap">28×28</div></div>
+        <div class="say" id="ph-say">—</div>
+      </div>
+      <ul class="bars" id="ph-bars"></ul>
+      <div class="params">
+        <div>
+          <div class="seg" role="group" aria-label="Extraction">
+            <button id="ph-m-edges" aria-pressed="true">Bords · photo</button>
+            <button id="ph-m-dark" aria-pressed="false">Traits sombres · dessin</button>
+          </div>
+          <p class="why" style="font-size:.76rem;color:var(--dim);margin:.4rem 0 0">Sur une photo, un objet est
+            délimité par un changement de couleur : on cherche ses bords. Sur un dessin au trait, le trait est déjà
+            là, mais il a deux bords : on l'extrait directement, puis on l'amincit à un pixel.</p>
+        </div>
+        <div class="param"><label for="ph-keep">Courbes gardées (les plus longues)</label><output id="o-keep">6</output>
+          <input type="range" id="ph-keep" min="1" max="60" step="1" value="6">
+          <span class="why">Un croquis humain a 5 à 15 traits, une photo en donne des centaines. Garder les plus
+            longues revient à garder la silhouette.</span></div>
+        <div class="param"><label for="ph-detail">Détail des contours</label><output id="o-detail">45</output>
+          <input type="range" id="ph-detail" min="10" max="90" step="1" value="45"></div>
+        <div class="param"><label for="ph-step">Un nœud de spline tous les</label><output id="o-step">6 px</output>
+          <input type="range" id="ph-step" min="2" max="20" step="1" value="6"></div>
+        <label class="toggle"><input type="checkbox" id="ph-dil" checked>
+          <span>Épaissir d'un pixel<small>Les contours de photo sont déjà serrés : sans épaississement, ils se mélangent moins.</small></span></label>
+        <button class="btn" id="ph-uncrop" type="button">Retirer le cadrage</button>
+      </div>
+    </div>
+  </div>
+  <div class="note">Le réseau n'a jamais vu de contour de photo : seulement des croquis faits à la main en quelques
+    secondes. Quand il se trompe ici, ce n'est pas un bug, c'est un <b>décalage de distribution</b>, le problème
+    n°1 des modèles mis en production. Chaque photo d'exemple arrive avec les réglages qui la font reconnaître ;
+    change-les et regarde la prédiction s'effondrer. Pour la maison dessinée, le cadrage écarte l'arbre et le sol,
+    qui ne font pas partie d'un croquis de maison.</div>
+</section>
+
+<section class="block wrap" id="reseau">
+  <div class="head">
+    <div><span class="eyebrow">Dans le réseau</span><h2>Ce qui se passe entre ton trait et la réponse</h2></div>
+    <p>Trois blocs de convolution réduisent l'image de 28×28 à 3×3 en multipliant les cartes de
+      caractéristiques, puis deux couches pleines votent pour une catégorie.</p>
+  </div>
+  <div class="arch" id="arch"></div>
+  <div class="net" style="margin-top:1.4rem">
+    <div>
+      <h3>Les 16 filtres appris de la première couche</h3>
+      <p class="muted" style="font-size:.88rem">Chaque filtre est un noyau 3×3, exactement comme le noyau de lissage
+        [1, 4, 6, 4, 1] de PolyBrush. Sauf que ces nombres-là n'ont été choisis par personne : ils ont été
+        <b>appris</b>. Cuivre : poids positif. Vert-de-gris : négatif. Beaucoup ressemblent à des détecteurs de
+        bords orientés, comme le gradient de Canny.</p>
+      <div class="filters" id="filters"></div>
+    </div>
+    <div>
+      <h3>Ce que chaque filtre voit dans ton dessin</h3>
+      <p class="muted" style="font-size:.88rem">Couche 1 : 16 cartes 28×28, mises à jour en direct quand tu dessines
+        en haut. Chaque carte s'allume là où son filtre reconnaît son motif.</p>
+      <div class="maps" id="maps1"></div>
+      <p class="muted" style="font-size:.88rem;margin-top:1rem">Couche 2 : 32 cartes 14×14, plus abstraites.</p>
+      <div class="maps small" id="maps2"></div>
+    </div>
+  </div>
+</section>
+
+<section class="block wrap" id="entrainement">
+  <div class="head">
+    <div><span class="eyebrow">Entraînement</span><h2>Comment il a appris, et où il se trompe</h2></div>
+    <p>Chiffres mesurés sur le paquet de test : <span id="ntest">180</span> dessins que le réseau n'a jamais vus,
+      ni pendant l'entraînement, ni pendant le choix du meilleur modèle.</p>
+  </div>
+  <div class="tiles" id="tiles"></div>
+  <div class="train-grid">
+    <div class="panel chart">
+      <h3>Exactitude en validation, époque par époque</h3>
+      <canvas id="curve"></canvas>
+      <div class="legend">
+        <span><i style="background:var(--copper)"></i>modèle retenu, sans pré-entraînement (validation)</span>
+        <span><i style="background:rgba(227,153,90,.35)"></i>modèle retenu (entraînement)</span>
+        <span><i style="background:var(--patina)"></i>avec pré-entraînement (validation)</span>
+      </div>
+      <div class="note" style="margin-bottom:0"><b>Apprentissage par transfert</b> : pré-entraîner le réseau sur les 333 autres catégories
+        de QuickDraw. Avec 100 dessins par catégorie, il fait gagner environ 4 points (83,9 % → 88,3 % en test).
+        Avec 2 000 dessins par catégorie, comme ici, il n'aide plus : le réseau a assez de données pour apprendre seul.
+        Le modèle retenu est donc celui sans pré-entraînement, choisi sur la validation et pas sur le test.</div>
+    </div>
+    <div class="panel">
+      <h3>Matrice de confusion</h3>
+      <p class="muted" style="font-size:.84rem">Ligne : la vraie catégorie. Colonne : la réponse du réseau. Survole une case.</p>
+      <div class="cm" id="cm"></div>
+      <div class="cm-info" id="cm-info"></div>
+    </div>
+  </div>
+
+  <h3 style="margin:2rem 0 .8rem">Ses erreurs sur le paquet de test</h3>
+  <div class="errors" id="errors"></div>
+
+  <h3 style="margin:2rem 0 .8rem">Les dessins d'entraînement, après normalisation</h3>
+  <div class="samples" id="samples"></div>
+</section>
+
+<section class="block wrap" id="reproduire">
+  <div class="head">
+    <div><span class="eyebrow">Reproduire</span><h2>Les mêmes chiffres sur ton ordinateur</h2></div>
+    <p>Tout le code est en Python et PyTorch. Le site se régénère à partir du modèle entraîné : c'est le même
+      réseau, réécrit en JavaScript, et vérifié poids par poids au chargement de la page.</p>
+  </div>
+  <div class="steps3">
+    <div class="panel"><h3>1. Installer</h3>
+<pre class="cmd">python -m venv .venv
+.venv\Scripts\Activate.ps1
+pip install -r requirements.txt</pre></div>
+    <div class="panel"><h3>2. Données et entraînement</h3>
+<pre class="cmd">python scripts/download_data.py --pretraining
+python -m sketchnet.pretrain      <span class="c"># ~5 min</span>
+python -m sketchnet.train --pretrained
+python -m sketchnet.evaluate</pre></div>
+    <div class="panel"><h3>3. Régénérer ce site</h3>
+<pre class="cmd">python -m sketchnet.export_web
+<span class="c"># puis double-clic sur</span>
+web/index.html</pre></div>
+  </div>
+  <p class="muted" style="font-size:.88rem">Avec ces commandes et la graine par défaut, on retrouve
+    <b id="repro-acc">88 %</b> en test à un ou deux dessins près selon le processeur. Pour aller plus loin :
+    <span class="mono">--source full</span> télécharge 10 000 dessins par catégorie au lieu de 100.</p>
+</section>
+</main>
+
+<footer class="wrap">SketchNet · données Quick, Draw! de Google Creative Lab (CC BY 4.0) ·
+  contours par PolyBrush · réseau entraîné avec PyTorch, exécuté en JavaScript.</footer>
+
+<script>
+/*__DATA__*/
+</script>
+<script>
+/*__POLYBRUSH__*/
+</script>
+<script>
+"use strict";
+/* ============================== 1. LE RÉSEAU EN JAVASCRIPT ============================== */
+const D = window.SK;
+const NC = D.classes.length;
+const LAB = c => D.labels_fr[c];
+
+function b64f32(s){ const b = atob(s), u = new Uint8Array(b.length); for (let i=0;i<b.length;i++) u[i]=b.charCodeAt(i); return new Float32Array(u.buffer); }
+function b64u8(s){ const b = atob(s), u = new Uint8Array(b.length); for (let i=0;i<b.length;i++) u[i]=b.charCodeAt(i); return u; }
+const Wt = {};
+for (const [k, v] of Object.entries(D.weights)) Wt[k] = b64f32(v);
+
+/*__RESEAU__*/
+
+/* ============================== 2. DU TRAIT AU 28×28 ============================== */
+/* Même logique que sketchnet/preprocess.py : recadrer, mettre à l'échelle (22 px), centrer, épaissir. */
+const RS = 4, SIZE = 28, BOX = 22;
+const rcv = document.createElement("canvas"); rcv.width = rcv.height = SIZE*RS;
+const rctx = rcv.getContext("2d", { willReadFrequently: true });
+function rasterize(strokes, o){
+  rctx.setTransform(1,0,0,1,0,0);
+  rctx.fillStyle = "#000"; rctx.fillRect(0, 0, rcv.width, rcv.height);
+  const pts = strokes.flat();
+  const out = new Float32Array(SIZE*SIZE);
+  if (pts.length < 2) return out;
+  let sc, ox, oy;
+  if (o.normalize){
+    let x0=Infinity, y0=Infinity, x1=-Infinity, y1=-Infinity;
+    for (const [x,y] of pts){ x0=Math.min(x0,x); y0=Math.min(y0,y); x1=Math.max(x1,x); y1=Math.max(y1,y); }
+    const w = Math.max(1e-6, x1-x0), h = Math.max(1e-6, y1-y0);
+    sc = BOX / Math.max(w, h);
+    ox = (SIZE - w*sc)/2 - x0*sc; oy = (SIZE - h*sc)/2 - y0*sc;
+  } else { sc = SIZE / o.extent; ox = 0; oy = 0; }
+  rctx.strokeStyle = "#fff"; rctx.lineCap = "round"; rctx.lineJoin = "round";
+  rctx.lineWidth = o.width * RS;
+  for (const s of strokes){
+    if (!s.length) continue;
+    rctx.beginPath();
+    rctx.moveTo((s[0][0]*sc+ox)*RS, (s[0][1]*sc+oy)*RS);
+    if (s.length === 1) rctx.lineTo((s[0][0]*sc+ox)*RS + .01, (s[0][1]*sc+oy)*RS);
+    for (let i=1; i<s.length; i++) rctx.lineTo((s[i][0]*sc+ox)*RS, (s[i][1]*sc+oy)*RS);
+    rctx.stroke();
+  }
+  const d = rctx.getImageData(0, 0, rcv.width, rcv.height).data;
+  for (let y=0; y<SIZE; y++) for (let x=0; x<SIZE; x++){
+    let s = 0;
+    for (let j=0; j<RS; j++) for (let i=0; i<RS; i++) s += d[((y*RS+j)*rcv.width + x*RS+i)*4];
+    out[y*SIZE+x] = s / (RS*RS*255);
+  }
+  let img = out;
+  if (o.dilate){
+    img = out.slice();
+    for (let y=0; y<SIZE; y++) for (let x=0; x<SIZE; x++){
+      const i = y*SIZE+x; let m = out[i];
+      if (y>0) m = Math.max(m, out[i-SIZE]); if (y<SIZE-1) m = Math.max(m, out[i+SIZE]);
+      if (x>0) m = Math.max(m, out[i-1]);    if (x<SIZE-1) m = Math.max(m, out[i+1]);
+      img[i] = m;
+    }
+  }
+  let mx = 0; for (const v of img) mx = Math.max(mx, v);
+  if (mx > 0) for (let i=0;i<img.length;i++) img[i] /= mx;
+  return img;
+}
+function show28(canvas, img){
+  const c = canvas.getContext("2d"), id = c.createImageData(28, 28);
+  for (let i=0;i<784;i++){ const v = Math.round(img[i]*255); id.data[4*i]=v; id.data[4*i+1]=v; id.data[4*i+2]=v; id.data[4*i+3]=255; }
+  c.putImageData(id, 0, 0);
+}
+
+/* ============================== 3. BARRES DE PRÉDICTION ============================== */
+function makeBars(ul){
+  ul.innerHTML = D.classes.map((c, i) =>
+    `<li data-i="${i}"><span class="lab">${LAB(c)}</span><span class="track"><span class="fill"></span></span><span class="pct">—</span></li>`).join("");
+  return [...ul.children];
+}
+function setBars(items, probs, target){
+  const order = probs.map((p, i) => [p, i]).sort((a, b) => b[0]-a[0]);
+  const rowH = items[0].getBoundingClientRect().height + 5 || 23;
+  order.forEach(([p, i], rank) => {
+    const li = items[i];
+    const cur = +li.dataset.rank || i;
+    li.style.transform = `translateY(${(rank - i)*rowH}px)`;
+    li.dataset.rank = rank;
+    li.querySelector(".fill").style.width = (p*100).toFixed(1) + "%";
+    li.querySelector(".pct").textContent = (p*100).toFixed(p < .1 ? 1 : 0) + " %";
+    li.classList.toggle("top", rank === 0);
+    li.classList.toggle("target", target === i);
+  });
+  return order[0];
+}
+function clearBars(items){
+  items.forEach((li, i) => { li.style.transform = ""; li.dataset.rank = i; li.querySelector(".fill").style.width = "0";
+    li.querySelector(".pct").textContent = "—"; li.classList.remove("top", "target"); });
+}
+
+/* ============================== 4. TABLEAU DE DESSIN ============================== */
+const board = document.getElementById("board"), cv = document.getElementById("draw"), ctx = cv.getContext("2d");
+const hint = document.getElementById("hint"), bars = makeBars(document.getElementById("bars"));
+const seen = document.getElementById("seen"), say = document.getElementById("say");
+let strokes = [], cur = null, extent = 1, lastAct = null;
+const P = { temp: 1, width: 1.2, norm: true, dil: true };
+
+function fitBoard(){
+  const r = board.getBoundingClientRect(), dpr = Math.min(2, devicePixelRatio || 1);
+  cv.width = Math.round(r.width*dpr); cv.height = Math.round(r.height*dpr);
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  extent = r.width;
+  repaint();
+}
+function repaint(){
+  const r = board.getBoundingClientRect();
+  ctx.clearRect(0, 0, r.width, r.height);
+  ctx.strokeStyle = "#efe9dd"; ctx.lineCap = "round"; ctx.lineJoin = "round";
+  ctx.lineWidth = Math.max(3, r.width/110);
+  ctx.shadowColor = "rgba(239,233,221,.25)"; ctx.shadowBlur = 4;
+  for (const s of strokes){
+    ctx.beginPath(); ctx.moveTo(s[0][0], s[0][1]);
+    for (let i=1;i<s.length;i++) ctx.lineTo(s[i][0], s[i][1]);
+    if (s.length === 1) ctx.lineTo(s[0][0]+.1, s[0][1]);
+    ctx.stroke();
+  }
+  ctx.shadowBlur = 0;
+}
+function pos(e){ const r = board.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; }
+board.addEventListener("pointerdown", e => {
+  board.setPointerCapture(e.pointerId); cur = [pos(e)]; strokes.push(cur); hint.classList.add("off"); repaint(); schedule();
+});
+board.addEventListener("pointermove", e => {
+  if (!cur) return;
+  const p = pos(e), q = cur[cur.length-1];
+  if (Math.hypot(p[0]-q[0], p[1]-q[1]) < 1.5) return;
+  cur.push(p); repaint(); schedule();
+});
+const end = () => { if (cur){ cur = null; schedule(); } };
+board.addEventListener("pointerup", end); board.addEventListener("pointercancel", end);
+
+let pending = false;
+function schedule(){ if (!pending){ pending = true; requestAnimationFrame(() => { pending = false; predict(); }); } }
+function predict(){
+  if (!strokes.length){
+    clearBars(bars); show28(seen, new Float32Array(784));
+    say.innerHTML = "J'attends ton dessin.<small>Les probabilités se mettent à jour à chaque trait.</small>";
+    lastAct = null; drawMaps(); return;
+  }
+  const x = rasterize(strokes, { normalize: P.norm, width: P.width, dilate: P.dil, extent });
+  show28(seen, x);
+  const r = forward(x);
+  lastAct = r; drawMaps();
+  const probs = softmax(Array.from(r.logits), P.temp);
+  const [p, i] = setBars(bars, probs, CH.on ? CH.target : -1);
+  const conf = p > .75 ? "C'est" : p > .45 ? "Je dirais" : "Peut-être";
+  say.innerHTML = `${conf} <b>${LAB(D.classes[i])}</b>.<small>${(p*100).toFixed(0)} % de confiance · ${strokes.length} trait${strokes.length>1?"s":""}</small>`;
+  if (CH.on) checkChallenge(probs);
+}
+function clearAll(){ strokes = []; cur = null; hint.classList.remove("off"); repaint(); predict(); }
+document.getElementById("clear").addEventListener("click", clearAll);
+document.getElementById("undo").addEventListener("click", () => { strokes.pop(); if (!strokes.length) hint.classList.remove("off"); repaint(); predict(); });
+addEventListener("keydown", e => {
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "z"){ e.preventDefault(); strokes.pop(); repaint(); predict(); }
+  else if (e.key === "Escape") clearAll();
+});
+
+function bindRange(id, out, fmt, cb){
+  const el = document.getElementById(id), o = document.getElementById(out);
+  const go = () => { o.textContent = fmt(+el.value); cb(+el.value); };
+  el.addEventListener("input", go); o.textContent = fmt(+el.value);
+}
+bindRange("p-temp", "o-temp", v => v.toFixed(1), v => { P.temp = v; predict(); });
+bindRange("p-width", "o-width", v => v.toFixed(1) + " px", v => { P.width = v; predict(); });
+document.getElementById("p-norm").addEventListener("change", e => { P.norm = e.target.checked; predict(); });
+document.getElementById("p-dil").addEventListener("change", e => { P.dil = e.target.checked; predict(); });
+
+/* ============================== 5. MODE DÉFI ============================== */
+const CH = { on: false, target: 0, t0: 0, timer: null, won: 0, played: 0, done: false };
+const ring = document.getElementById("cring"), ctime = document.getElementById("ctime");
+function newChallenge(){
+  let t; do { t = Math.floor(Math.random()*NC); } while (t === CH.target && NC > 1);
+  CH.target = t; CH.done = false; CH.played++; CH.t0 = performance.now();
+  document.getElementById("cword").innerHTML = `<small>dessine</small>${articles(D.classes[t])}`;
+  document.getElementById("score").textContent = `${CH.won} / ${CH.played}`;
+  clearAll();
+}
+function articles(c){
+  const m = { airplane:"un avion", bicycle:"un vélo", car:"une voiture", cat:"un chat", dog:"un chien", fish:"un poisson",
+    flower:"une fleur", house:"une maison", star:"une étoile", sun:"un soleil", tree:"un arbre", umbrella:"un parapluie" };
+  return m[c] || LAB(c);
+}
+function tick(){
+  if (!CH.on) return;
+  const left = Math.max(0, 20 - (performance.now()-CH.t0)/1000);
+  ring.setAttribute("stroke-dashoffset", (138.2*(1 - left/20)).toFixed(1));
+  ctime.textContent = Math.ceil(left);
+  if (left <= 0 && !CH.done){ CH.done = true; flash("temps écoulé", "#e2766a"); setTimeout(newChallenge, 1300); }
+  CH.timer = requestAnimationFrame(tick);
+}
+function checkChallenge(probs){
+  if (CH.done) return;
+  const best = probs.indexOf(Math.max(...probs));
+  if (best === CH.target && probs[best] > .5){
+    CH.done = true; CH.won++;
+    document.getElementById("score").textContent = `${CH.won} / ${CH.played}`;
+    flash("trouvé !", "#62c7b5"); setTimeout(newChallenge, 1300);
+  }
+}
+function flash(text, color){
+  const b = document.getElementById("burst"); b.textContent = text; b.style.color = color;
+  b.classList.add("on"); setTimeout(() => b.classList.remove("on"), 1000);
+}
+function setMode(chal){
+  CH.on = chal;
+  document.getElementById("m-free").setAttribute("aria-pressed", String(!chal));
+  document.getElementById("m-chal").setAttribute("aria-pressed", String(chal));
+  document.getElementById("challenge").hidden = !chal;
+  document.getElementById("score").hidden = !chal;
+  hint.textContent = chal ? "" : "dessine un chat, un vélo, une maison…";
+  cancelAnimationFrame(CH.timer);
+  if (chal){ CH.won = 0; CH.played = 0; newChallenge(); tick(); } else clearAll();
+}
+document.getElementById("m-free").addEventListener("click", () => setMode(false));
+document.getElementById("m-chal").addEventListener("click", () => setMode(true));
+
+/* ============================== 6. DANS LE RÉSEAU ============================== */
+function heat(v){ /* 0..1 -> noir, cuivre, crème */
+  const t = Math.max(0, Math.min(1, v));
+  const r = t < .6 ? 227*t/.6 : 227 + (239-227)*(t-.6)/.4;
+  const g = t < .6 ? 153*t/.6 : 153 + (233-153)*(t-.6)/.4;
+  const b = t < .6 ? 90*t/.6  : 90 + (221-90)*(t-.6)/.4;
+  return [r, g, b];
+}
+function makeMaps(id, n, size){
+  const box = document.getElementById(id);
+  box.innerHTML = "";
+  return Array.from({ length: n }, () => { const c = document.createElement("canvas"); c.width = c.height = size; box.appendChild(c); return c; });
+}
+const m1 = makeMaps("maps1", 16, 28), m2 = makeMaps("maps2", 32, 14);
+function paintMaps(cs, act, size){
+  cs.forEach((c, k) => {
+    const g = c.getContext("2d"), id = g.createImageData(size, size);
+    let mx = 1e-6; for (let i=0;i<size*size;i++) mx = Math.max(mx, act ? act[k*size*size+i] : 0);
+    for (let i=0;i<size*size;i++){
+      const [r, gg, b] = heat(act ? act[k*size*size+i]/mx : 0);
+      id.data[4*i]=r; id.data[4*i+1]=gg; id.data[4*i+2]=b; id.data[4*i+3]=255;
+    }
+    g.putImageData(id, 0, 0);
+  });
+}
+function drawMaps(){ paintMaps(m1, lastAct && lastAct.a1, 28); paintMaps(m2, lastAct && lastAct.a2, 14); }
+(function filters(){
+  const box = document.getElementById("filters"), w = Wt["conv1.weight"];
+  let mx = 0; for (const v of w) mx = Math.max(mx, Math.abs(v));
+  for (let o=0; o<16; o++){
+    const c = document.createElement("canvas"); c.width = c.height = 3; box.appendChild(c);
+    const g = c.getContext("2d"), id = g.createImageData(3, 3);
+    for (let i=0;i<9;i++){
+      const v = w[o*9+i]/mx, a = Math.abs(v);
+      const col = v >= 0 ? [227, 153, 90] : [98, 199, 181];
+      id.data[4*i] = 12 + col[0]*a; id.data[4*i+1] = 16 + col[1]*a; id.data[4*i+2] = 22 + col[2]*a; id.data[4*i+3] = 255;
+    }
+    g.putImageData(id, 0, 0);
+  }
+})();
+(function arch(){
+  const L = [["Entrée","1×28×28"],["Conv 3×3 ×16","16×28×28"],["Max-pool","16×14×14"],["Conv 3×3 ×32","32×14×14"],
+    ["Max-pool","32×7×7"],["Conv 3×3 ×64","64×7×7"],["Max-pool","64×3×3"],["Pleine","576 → 128"],["Sortie",`128 → ${NC}`]];
+  document.getElementById("arch").innerHTML = L.map(([a, b], i) =>
+    `${i ? '<span class="arrow">›</span>' : ''}<div class="layer${i===1||i===3?' hot':''}"><b>${a}</b><span>${b}</span></div>`).join("");
+})();
+
+/* ============================== 7. MODE PHOTO ============================== */
+const PH = { img: null, keep: 6, detail: 45, step: 6, data: null, W: 0, H: 0, mode: "edges", dil: true, crop: [0, 0, 1, 1], drag: null };
+const phBars = makeBars(document.getElementById("ph-bars"));
+function loadPhoto(img){
+  const MAX = 260, s = Math.min(1, MAX/Math.max(img.naturalWidth, img.naturalHeight));
+  const W = Math.max(30, Math.round(img.naturalWidth*s)), H = Math.max(30, Math.round(img.naturalHeight*s));
+  const c = document.createElement("canvas"); c.width = W; c.height = H;
+  const g = c.getContext("2d"); g.drawImage(img, 0, 0, W, H);
+  PH.img = c; PH.W = W; PH.H = H; PH.data = g.getImageData(0, 0, W, H).data;
+  runPhoto();
+}
+function runPhoto(){
+  if (!PH.data) return;
+  const W = PH.W, H = PH.H;
+  let edges;
+  if (PH.mode === "dark") edges = darkLines(PH.data, W, H, 1 - PH.detail/250);
+  else {
+    const gray = smooth(toGray(PH.data, W, H), W, H);
+    const [gx, gy] = gradient(gray, W, H), mag = magnitude(gx, gy);
+    const hi = Math.max(3, quantile(mag, 1 - PH.detail/400));
+    edges = hysteresis(nms(mag, gx, gy, W, H), W, H, .4*hi, hi);
+  }
+  const chains = traceChains(edges, W, H, 10);
+  const all = [];
+  for (const ch of chains.slice(0, 250)){
+    const nodes = selectNodes(ch, PH.step, W);
+    if (nodes.length < 2) continue;
+    const c = makeCurve(nodes); c.pts = samplePoints(c, .5); all.push(c);
+  }
+  /* cadrage : on garde les courbes dont le centre tombe dans la zone */
+  const [cx0, cy0, cx1, cy1] = PH.crop;
+  const inCrop = c => { let mx = 0, my = 0; const n = c.pts.length/2;
+    for (let i=0;i<n;i++){ mx += c.pts[2*i]; my += c.pts[2*i+1]; } mx /= n*W; my /= n*H;
+    return mx >= cx0 && mx <= cx1 && my >= cy0 && my <= cy1; };
+  const curves = all.filter(inCrop).sort((a, b) => b.L - a.L);
+  const kept = curves.slice(0, PH.keep);
+  document.getElementById("ph-count").textContent = `${kept.length} / ${curves.length}`;
+
+  const fit = (cv, w, h) => { const dpr = Math.min(2, devicePixelRatio||1), cw = cv.parentElement.clientWidth || 300;
+    cv.width = cw*dpr; cv.height = cw*h/w*dpr; const g = cv.getContext("2d"); g.setTransform(dpr*cw/w, 0, 0, dpr*cw/w, 0, 0); return g; };
+  const g1 = fit(document.getElementById("ph-src"), W, H); g1.drawImage(PH.img, 0, 0);
+  if (cx0 > 0 || cy0 > 0 || cx1 < 1 || cy1 < 1){
+    g1.fillStyle = "rgba(10,14,19,.55)";
+    g1.fillRect(0, 0, W, cy0*H); g1.fillRect(0, cy1*H, W, H - cy1*H);
+    g1.fillRect(0, cy0*H, cx0*W, (cy1-cy0)*H); g1.fillRect(cx1*W, cy0*H, W - cx1*W, (cy1-cy0)*H);
+    g1.strokeStyle = "#e3995a"; g1.lineWidth = 1.5*W/(document.getElementById("ph-src").clientWidth||W); g1.setLineDash([4, 3]);
+    g1.strokeRect(cx0*W, cy0*H, (cx1-cx0)*W, (cy1-cy0)*H); g1.setLineDash([]);
+  }
+  const g2 = fit(document.getElementById("ph-curves"), W, H);
+  g2.fillStyle = "#0a0e13"; g2.fillRect(0, 0, W, H); g2.lineCap = "round"; g2.lineJoin = "round";
+  const line = (c, col, lw) => { g2.strokeStyle = col; g2.lineWidth = lw; g2.beginPath();
+    for (let i=0;i<c.pts.length/2;i++) i ? g2.lineTo(c.pts[2*i], c.pts[2*i+1]) : g2.moveTo(c.pts[0], c.pts[1]); g2.stroke(); };
+  for (const c of all) if (!kept.includes(c)) line(c, "rgba(143,137,127,.25)", .7);
+  for (const c of kept) line(c, "#e3995a", 1.4);
+
+  const strokes = kept.map(c => { const a = []; for (let i=0;i<c.pts.length/2;i++) a.push([c.pts[2*i], c.pts[2*i+1]]); return a; });
+  const x = rasterize(strokes, { normalize: true, width: P.width, dilate: PH.dil, extent: Math.max(W, H) });
+  show28(document.getElementById("ph-seen"), x);
+  if (!strokes.length){ clearBars(phBars); document.getElementById("ph-say").textContent = "Aucun contour."; return; }
+  const probs = softmax(Array.from(forward(x).logits), P.temp);
+  const [p, i] = setBars(phBars, probs, -1);
+  document.getElementById("ph-say").innerHTML = `${p > .6 ? "C'est" : "Peut-être"} <b>${LAB(D.classes[i])}</b>.<small>${(p*100).toFixed(0)} % de confiance</small>`;
+}
+(function thumbs(){
+  const box = document.getElementById("thumbs");
+  D.photos.forEach((ph, k) => {
+    const b = document.createElement("button"); b.setAttribute("aria-pressed", k === 0 ? "true" : "false"); b.title = ph.name;
+    const im = new Image(); im.alt = ph.name; im.src = ph.src; b.appendChild(im);
+    b.addEventListener("click", () => { [...box.querySelectorAll("button")].forEach(x => x.setAttribute("aria-pressed","false"));
+      b.setAttribute("aria-pressed","true"); applyPreset(ph); loadPhoto(im); });
+    box.appendChild(b);
+    if (k === 0) im.addEventListener("load", () => { applyPreset(ph); loadPhoto(im); }, { once: true });
+  });
+  const up = document.createElement("label"); up.className = "upload"; up.innerHTML = 'ta photo<input type="file" accept="image/*" id="ph-file">';
+  box.appendChild(up);
+  up.querySelector("input").addEventListener("change", e => {
+    const f = e.target.files[0]; if (!f) return;
+    const im = new Image(); im.onload = () => { [...box.querySelectorAll("button")].forEach(x => x.setAttribute("aria-pressed","false"));
+      applyPreset({ mode: "edges", keep: 8, detail: 45, dil: true, crop: [0, 0, 1, 1] }); loadPhoto(im); };
+    im.src = URL.createObjectURL(f);
+  });
+})();
+function setKeep(v){ const el = document.getElementById("ph-keep"); el.value = v; document.getElementById("o-keep").textContent = v; PH.keep = v; }
+function setPhMode(m){ PH.mode = m;
+  document.getElementById("ph-m-edges").setAttribute("aria-pressed", String(m === "edges"));
+  document.getElementById("ph-m-dark").setAttribute("aria-pressed", String(m === "dark")); }
+function applyPreset(ph){
+  setPhMode(ph.mode || "edges"); setKeep(ph.keep || 6);
+  PH.detail = ph.detail || 45; document.getElementById("ph-detail").value = PH.detail; document.getElementById("o-detail").textContent = PH.detail;
+  PH.dil = ph.dil !== false; document.getElementById("ph-dil").checked = PH.dil;
+  PH.crop = (ph.crop || [0, 0, 1, 1]).slice();
+}
+document.getElementById("ph-m-edges").addEventListener("click", () => { setPhMode("edges"); runPhoto(); });
+document.getElementById("ph-m-dark").addEventListener("click", () => { setPhMode("dark"); runPhoto(); });
+document.getElementById("ph-dil").addEventListener("change", e => { PH.dil = e.target.checked; runPhoto(); });
+document.getElementById("ph-uncrop").addEventListener("click", () => { PH.crop = [0, 0, 1, 1]; runPhoto(); });
+(function cropDrag(){
+  const cv = document.getElementById("ph-src");
+  const frac = e => { const r = cv.getBoundingClientRect();
+    return [Math.min(1, Math.max(0, (e.clientX-r.left)/r.width)), Math.min(1, Math.max(0, (e.clientY-r.top)/r.height))]; };
+  cv.addEventListener("pointerdown", e => { cv.setPointerCapture(e.pointerId); PH.drag = frac(e); });
+  cv.addEventListener("pointermove", e => { if (!PH.drag) return; const [x, y] = frac(e), [a, b] = PH.drag;
+    if (Math.abs(x-a) < .03 || Math.abs(y-b) < .03) return;
+    PH.crop = [Math.min(a, x), Math.min(b, y), Math.max(a, x), Math.max(b, y)]; runPhoto(); });
+  const stop = () => { PH.drag = null; };
+  cv.addEventListener("pointerup", stop); cv.addEventListener("pointercancel", stop);
+})();
+bindRange("ph-keep", "o-keep", v => String(v), v => { PH.keep = v; runPhoto(); });
+bindRange("ph-detail", "o-detail", v => String(v), v => { PH.detail = v; runPhoto(); });
+bindRange("ph-step", "o-step", v => v + " px", v => { PH.step = v; runPhoto(); });
+
+/* ============================== 8. ENTRAÎNEMENT ============================== */
+(function tiles(){
+  const m = D.metrics, s = D.metrics_scratch, h = D.history;
+  const t = D.metrics_transfert || s;
+  const gain = (t.accuracy - m.accuracy)*100;
+  document.getElementById("ntest").textContent = m.n_test;
+  document.getElementById("repro-acc").textContent = (m.accuracy*100).toFixed(1).replace(".", ",") + " %";
+  const T = [
+    [(m.accuracy*100).toFixed(1).replace(".", ",") + " %", "exactitude en test"],
+    [(m.top3*100).toFixed(0) + " %", "bonne réponse dans le top 3"],
+    [(gain >= 0 ? "+" : "−") + Math.abs(gain).toFixed(1).replace(".", ",") + " pt", "effet du pré-entraînement à 2 000 dessins / classe", gain >= 1 ? "up" : ""],
+    [D.n_params.toLocaleString("fr-FR"), "paramètres"],
+    [D.n_train + " / " + D.n_pretrain.toLocaleString("fr-FR"), "dessins d'entraînement / de pré-entraînement"],
+    [Math.round(h.secondes) + " s", "d'entraînement sur un processeur"],
+  ];
+  document.getElementById("tiles").innerHTML = T.map(([a, b, c]) => `<div class="tile"><b class="${c||""}">${a}</b><span>${b}</span></div>`).join("");
+})();
+function drawCurve(){
+  const cv = document.getElementById("curve"), w = cv.parentElement.clientWidth - 34, hgt = Math.max(220, w*.55);
+  const dpr = Math.min(2, devicePixelRatio||1);
+  cv.width = w*dpr; cv.height = hgt*dpr; cv.style.height = hgt + "px";
+  const g = cv.getContext("2d"); g.setTransform(dpr, 0, 0, dpr, 0, 0);
+  const L = 36, R = 10, T = 10, B = 26, pw = w-L-R, ph = hgt-T-B;
+  const H1 = D.history, H0 = D.history_transfert || D.history_scratch, n = Math.max(H1.epoque.length, H0.epoque.length);
+  const X = e => L + (e-1)/(n-1)*pw, Y = v => T + (1-v)*ph;
+  g.font = "11px 'JetBrains Mono', monospace"; g.fillStyle = "#5d5850"; g.strokeStyle = "#262f3b"; g.lineWidth = 1;
+  for (let v=0; v<=1.001; v+=.25){ g.beginPath(); g.moveTo(L, Y(v)); g.lineTo(L+pw, Y(v)); g.stroke(); g.fillText((v*100)+"%", 0, Y(v)+4); }
+  g.textAlign = "center";
+  for (const e of [1, Math.round(n/2), n]) g.fillText(String(e), Math.min(X(e), L+pw-12), hgt-6);
+  g.textAlign = "left";
+  g.fillText("époques", L, hgt-6);
+  const smoothArr = a => a.map((v, i) => { const s = a.slice(Math.max(0, i-3), i+4); return s.reduce((p, q) => p+q, 0)/s.length; });
+  const plot = (arr, col, lw) => { g.strokeStyle = col; g.lineWidth = lw; g.beginPath(); smoothArr(arr).forEach((v, i) => i ? g.lineTo(X(i+1), Y(v)) : g.moveTo(X(1), Y(v))); g.stroke(); };
+  plot(H1.train_acc, "rgba(227,153,90,.35)", 1.5);
+  plot(H0.val_acc, "#62c7b5", 2);
+  plot(H1.val_acc, "#e3995a", 2.4);
+  const best = Math.max(...H1.val_acc), bi = H1.val_acc.indexOf(best);
+  g.fillStyle = "#e3995a"; g.beginPath(); g.arc(X(bi+1), Y(best), 4, 0, 7); g.fill();
+  g.fillStyle = "#ece7dc"; g.fillText(`meilleur modèle : ${(best*100).toFixed(1)} %`, Math.min(X(bi+1)+8, L+pw-170), Y(best)-8);
+}
+(function confusion(){
+  const cm = D.metrics.confusion, box = document.getElementById("cm"), info = document.getElementById("cm-info");
+  let h = '<table><tr><th></th>' + D.classes.map(c => `<th class="col">${LAB(c)}</th>`).join("") + '</tr>';
+  cm.forEach((row, i) => {
+    const tot = row.reduce((a, b) => a+b, 0);
+    h += `<tr><th style="text-align:right">${LAB(D.classes[i])}</th>` + row.map((v, j) => {
+      const f = v/tot, diag = i === j;
+      const bg = v ? (diag ? `rgba(227,153,90,${.18+.82*f})` : `rgba(226,118,106,${.25+.75*Math.min(1, f*3)})`) : "transparent";
+      const col = diag && f > .5 ? "#1b120a" : "#ece7dc";
+      return `<td data-i="${i}" data-j="${j}" style="background:${bg};color:${col}">${v || ""}</td>`; }).join("") + "</tr>";
+  });
+  box.innerHTML = h + "</table>";
+  box.addEventListener("mouseover", e => {
+    const td = e.target.closest("td"); if (!td) return;
+    const i = +td.dataset.i, j = +td.dataset.j, v = cm[i][j], tot = cm[i].reduce((a, b) => a+b, 0);
+    info.innerHTML = i === j ? `<b>${LAB(D.classes[i])}</b> : ${v} sur ${tot} bien reconnus.`
+      : v ? `<b>${v}</b> ${LAB(D.classes[i])}${v>1?"s":""} pris pour ${LAB(D.classes[j])}.` : `Jamais de ${LAB(D.classes[i])} pris pour ${LAB(D.classes[j])}.`;
+  });
+})();
+function paint28(canvas, u8){
+  const g = canvas.getContext("2d"), id = g.createImageData(28, 28);
+  for (let i=0;i<784;i++){ id.data[4*i]=id.data[4*i+1]=id.data[4*i+2]=u8[i]; id.data[4*i+3]=255; }
+  g.putImageData(id, 0, 0);
+}
+(function samples(){
+  const box = document.getElementById("samples");
+  D.classes.forEach((c, k) => {
+    const u = b64u8(D.samples[c]), row = document.createElement("div"); row.className = "row";
+    row.innerHTML = `<h4>${LAB(c)}</h4><div></div>`;
+    for (let s=0; s<u.length/784; s++){ const cv = document.createElement("canvas"); cv.width = cv.height = 28; paint28(cv, u.subarray(s*784, (s+1)*784)); row.lastChild.appendChild(cv); }
+    box.appendChild(row);
+  });
+  const eb = document.getElementById("errors");
+  D.errors.forEach(e => {
+    const f = document.createElement("figure"), cv = document.createElement("canvas"); cv.width = cv.height = 28;
+    paint28(cv, b64u8(e.img)); f.appendChild(cv);
+    const cap = document.createElement("figcaption");
+    cap.innerHTML = `vrai : ${LAB(D.classes[e.y])}<br>réponse : <b>${LAB(D.classes[e.p])}</b> ${(e.conf*100).toFixed(0)} %`;
+    f.appendChild(cap); eb.appendChild(f);
+  });
+})();
+
+/* ============================== 9. VÉRIFICATION ============================== */
+(function selfCheck(){
+  const el = document.getElementById("check");
+  try {
+    let worst = 0;
+    for (const t of D.selftest){
+      const p = softmax(Array.from(forward(b64f32(t.x)).logits), 1);
+      p.forEach((v, i) => worst = Math.max(worst, Math.abs(v - t.p[i])));
+    }
+    const ok = worst < 1e-4;
+    el.className = "check " + (ok ? "ok" : "bad");
+    el.textContent = ok ? `réseau JS = PyTorch · écart ${worst.toExponential(0)}` : `écart avec PyTorch : ${worst.toExponential(1)}`;
+    window.__selfcheck = worst;
+  } catch (err){ el.className = "check bad"; el.textContent = "vérification impossible"; console.error(err); }
+})();
+
+let rz; addEventListener("resize", () => { clearTimeout(rz); rz = setTimeout(() => { fitBoard(); drawCurve(); runPhoto(); }, 150); });
+fitBoard(); drawCurve(); predict();
+</script>
